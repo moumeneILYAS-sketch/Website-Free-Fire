@@ -914,6 +914,67 @@
     trapFocus(event);
   });
 
+
+  // BlueDrop AI chat — provider calls are server-side only.
+  const aiPanel = $('aiChatPanel');
+  const aiLauncher = $('aiLauncher');
+  const aiMessages = $('aiMessages');
+  const aiForm = $('aiChatForm');
+  const aiInput = $('aiInput');
+  const aiSend = $('aiSend');
+  const aiHistory = [];
+  let aiBusy = false;
+  function appendAiMessage(text, role, extraClass = '') {
+    const node = document.createElement('div');
+    node.className = 'ai-message ' + (role === 'user' ? 'ai-message-user' : 'ai-message-bot') + (extraClass ? ' ' + extraClass : '');
+    node.textContent = text;
+    aiMessages.appendChild(node);
+    aiMessages.scrollTop = aiMessages.scrollHeight;
+    return node;
+  }
+  function setAiOpen(open) {
+    aiPanel.hidden = !open;
+    aiLauncher.setAttribute('aria-expanded', String(open));
+    if (open) window.setTimeout(() => aiInput.focus(), 50);
+  }
+  async function sendAiMessage(value) {
+    const message = String(value || '').trim();
+    if (!message || aiBusy) return;
+    appendAiMessage(message, 'user');
+    aiInput.value = '';
+    aiHistory.push({ role: 'user', content: message });
+    aiBusy = true; aiSend.disabled = true;
+    const typing = document.createElement('div');
+    typing.className = 'ai-typing'; typing.textContent = 'يفكر BlueDrop AI...';
+    aiMessages.appendChild(typing);
+    try {
+      const response = await fetch('/api/chat', {
+        method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ messages: aiHistory.slice(-10) })
+      });
+      const data = await response.json().catch(() => ({}));
+      typing.remove();
+      if (!response.ok) throw new Error(data.error || 'تعذر الاتصال بالمساعد الآن.');
+      const answer = String(data.reply || '').trim();
+      if (!answer) throw new Error('لم يصل رد صالح من المساعد.');
+      appendAiMessage(answer, 'assistant');
+      aiHistory.push({ role: 'assistant', content: answer });
+    } catch (error) {
+      typing.remove();
+      appendAiMessage(error.message || 'حدث خطأ. حاول مرة أخرى لاحقًا.', 'assistant', 'ai-message-error');
+      aiHistory.pop();
+    } finally {
+      aiBusy = false; aiSend.disabled = false; aiInput.focus();
+    }
+  }
+  if (aiLauncher && aiPanel && aiForm) {
+    aiLauncher.addEventListener('click', () => setAiOpen(aiPanel.hidden));
+    $('aiClose').addEventListener('click', () => setAiOpen(false));
+    aiForm.addEventListener('submit', event => { event.preventDefault(); sendAiMessage(aiInput.value); });
+    document.querySelectorAll('[data-ai-prompt]').forEach(button => button.addEventListener('click', () => sendAiMessage(button.dataset.aiPrompt)));
+    document.addEventListener('keydown', event => { if (event.key === 'Escape' && !aiPanel.hidden) setAiOpen(false); });
+  }
+
   $('year').textContent = new Date().getFullYear();
   applyLanguagePreference();
   setupRevealAnimations();
